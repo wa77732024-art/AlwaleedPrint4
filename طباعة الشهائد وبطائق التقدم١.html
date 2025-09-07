@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>الوليد للطباعة - أداة دمج المراسلات</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Lateef:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <style>
+        :root { 
+            --font-main: 'Cairo', sans-serif; 
+            --primary-color: #4f46e5;
+            --primary-hover: #4338ca;
+            --secondary-color: #10b981;
+            --secondary-hover: #059669;
+        }
+        html { scroll-behavior: smooth; }
+        body { font-family: var(--font-main); -webkit-tap-highlight-color: transparent; background-color: #f1f5f9; overflow-x: hidden; }
+        
+        .app-screen { min-height: 100vh; display: none; }
+        .app-screen.active { display: block; }
+        
+        #canvasContainer { 
+            position: relative; 
+            overflow: hidden; 
+            border: 1px solid #e2e8f0; 
+            border-radius: 8px; 
+            background-color: white; 
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); 
+            transition: all 0.3s ease; 
+            margin: 0 auto; 
+            background-image: linear-gradient(45deg, #f8fafc 25%, transparent 25%), linear-gradient(-45deg, #f8fafc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f8fafc 75%), linear-gradient(-45deg, transparent 75%, #f8fafc 75%); 
+            background-size: 20px 20px; 
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        #designImage { width: 100%; height: 100%; display: block; pointer-events: none; }
+        
+        .draggable-element { position: absolute; cursor: move; border: 1px solid transparent; min-width: 20px; min-height: 20px; user-select: none; transition: box-shadow 0.2s; box-sizing: border-box; }
+        .draggable-element.selected { border: 2px dashed var(--primary-color); z-index: 100 !important; }
+        .draggable-element[data-locked="true"].selected { border-color: #f43f5e; border-style: solid; }
+        .draggable-element .content { padding: 5px; width: 100%; height: 100%; overflow: hidden; white-space: nowrap; box-sizing: border-box; }
+        
+        .resizer { position: absolute; width: 14px; height: 14px; background-color: white; border: 2px solid var(--primary-color); border-radius: 50%; display: none; z-index: 101; margin: -7px; }
+        .selected .resizer { display: block; }
+        .draggable-element[data-locked="true"] .resizer { display: none; }
+
+        .toolbar { background-color: white; padding: 0.5rem; border-radius: 0.75rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); display: flex; align-items: center; gap: 0.5rem; overflow-x: auto; white-space: nowrap; }
+        .toolbar-separator { width: 1px; height: 24px; background-color: #e2e8f0; margin: 0 0.25rem; }
+        .toolbar-btn { min-width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background-color: transparent; border: 1px solid transparent; transition: all 0.2s ease; padding: 0 8px; }
+        .toolbar-btn:hover:not(:disabled) { background-color: #f1f5f9; }
+        .toolbar-btn.active { background-color: #eef2ff; color: var(--primary-color); }
+        .toolbar-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .toolbar-group { display: none; } 
+        .toolbar-group.visible { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+        .form-input, .form-select { padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; background-color: white; transition: all 0.2s ease; }
+        .form-input:focus, .form-select:focus { border-color: var(--primary-color); box-shadow: 0 0 0 2px #c7d2fe; outline: none; }
+
+        .custom-btn { background-color: var(--primary-color); color: white; padding: 10px 18px; border-radius: 8px; font-weight: 600; transition: all 0.2s ease; border: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
+        .custom-btn:hover:not(:disabled) { background-color: var(--primary-hover); transform: translateY(-1px); }
+        .custom-btn:disabled { background-color: #9ca3af; cursor: not-allowed; opacity: 0.7; }
+        
+        .dropdown { position: relative; display: inline-block; }
+        .dropdown-content { display: none; position: absolute; background-color: #f9f9f9; min-width: 160px; box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2); z-index: 100; border-radius: 8px; overflow: hidden; left: 0; }
+        .dropdown-content button { color: black; padding: 12px 16px; text-decoration: none; display: block; text-align: right; width: 100%; border: none; background: none; }
+        .dropdown-content button:hover { background-color: #f1f1f1; }
+        .dropdown:hover .dropdown-content { display: block; }
+    </style>
+</head>
+<body class="bg-slate-100 text-gray-800">
+    <div id="progressModal" style="display: none; position: fixed; z-index: 9999; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.6);">
+        <div style="background-color: #fefefe; margin: 15% auto; padding: 20px; border: 1px solid #888; width: 80%; max-width: 400px; text-align: center; border-radius: 10px;">
+            <p id="progressText" style="font-size: 18px; font-weight: bold;">جاري التجهيز...</p>
+        </div>
+    </div>
+
+    <div id="setupScreen" class="app-screen active">
+        <div class="container mx-auto p-4 md:p-6 w-full max-w-4xl space-y-6">
+            <header class="text-center mb-4">
+                <h1 class="text-3xl md:text-4xl font-bold text-gray-900">الوليد للطباعة</h1>
+                <p class="mt-3 text-lg text-gray-600">أداة لإعداد وطباعة الشهائد المدرسية وبطاقات التقدم</p>
+            </header>
+            
+            <div id="savedTemplatesSection" class="bg-white p-4 md:p-6 rounded-xl shadow-lg">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-xl text-gray-700">المشاريع المحفوظة</h2>
+                    <div>
+                        <button id="importTemplateBtn" class="custom-btn" style="background-color: var(--secondary-color);" onmouseover="this.style.backgroundColor='var(--secondary-hover)'" onmouseout="this.style.backgroundColor='var(--secondary-color)'">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l-3.75 3.75M12 9.75l3.75 3.75M3 17.25V6.75A2.25 2.25 0 015.25 4.5h13.5A2.25 2.25 0 0121 6.75v10.5A2.25 2.25 0 0118.75 21H5.25A2.25 2.25 0 013 17.25z" /></svg>
+                            <span>استيراد ملف تصميم فقط</span>
+                        </button>
+                        <input type="file" id="templateLoader" class="hidden" accept=".json">
+                    </div>
+                </div>
+                <div id="templatesList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <p id="noTemplatesMessage" class="text-gray-500 col-span-full">لا توجد مشاريع محفوظة في قاعدة البيانات المحلية.</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 md:p-6 rounded-xl shadow-lg">
+                <h2 class="font-bold text-xl mb-4 text-gray-700">1. الملفات (مشروع جديد)</h2>
+                <div class="grid md:grid-cols-2 gap-4">
+                    <div>
+                        <label for="imageLoader" class="border-2 border-dashed rounded-lg p-6 text-center cursor-pointer hover:border-indigo-500 hover:bg-indigo-50 block h-full">
+                            <span class="font-semibold text-indigo-600">اختر صورة الخلفية (شهادة أو بطاقة)</span>
+                            <span id="imageName" class="block text-xs text-gray-500 mt-1">لم يتم اختيار صورة</span>
+                        </label>
+                        <input type="file" id="imageLoader" class="hidden" accept="image/*">
+                    </div>
+                    <div>
+                        <label for="excelLoader" class="border-2 border-dashed rounded-lg p-6 text-center cursor-pointer hover:border-indigo-500 hover:bg-indigo-50 block h-full">
+                            <span class="font-semibold text-indigo-600">اختر ملف Excel (بيانات الطلاب)</span>
+                            <span id="excelName" class="block text-xs text-gray-500 mt-1">لم يتم اختيار ملف</span>
+                        </label>
+                        <input type="file" id="excelLoader" class="hidden" accept=".xlsx, .xls, .csv">
+                    </div>
+                </div>
+                 <div id="excelOptions" class="mt-4 space-y-3" style="display: none;">
+                    <div>
+                        <label for="excelSheetSelect" class="font-semibold text-sm text-gray-600">اختر ورقة العمل (الشيت):</label>
+                        <select id="excelSheetSelect" class="form-select text-sm mt-1 w-full max-w-xs"></select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="headerRow" class="font-semibold text-sm text-gray-600">صف **بداية** العناوين:</label>
+                            <input type="number" id="headerRow" value="1" min="1" class="form-input text-sm mt-1 w-full">
+                        </div>
+                        <div>
+                            <label for="headerRowCount" class="font-semibold text-sm text-gray-600">**عدد** صفوف العناوين:</label>
+                            <input type="number" id="headerRowCount" value="2" min="1" max="5" class="form-input text-sm mt-1 w-full">
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1">سيتم دمج صفوف العناوين معاً لإنشاء عناوين مركبة وواضحة.</p>
+                    </div>
+            </div>
+             <div class="bg-white p-4 md:p-6 rounded-xl shadow-lg">
+                <h2 class="font-bold text-xl mb-4 text-gray-700">2. أبعاد الصفحة</h2>
+                <div class="flex flex-wrap items-center gap-4 mb-4">
+                    <label class="font-semibold text-sm text-gray-600">أحجام شائعة:</label>
+                    <select id="pageSizePreset" class="form-select text-sm">
+                        <option value="custom">مخصص</option><option value="A4">A4</option><option value="A5">A5</option><option value="Letter">Letter</option>
+                    </select>
+                    <div class="flex items-center gap-2">
+                         <input type="radio" id="orientationPortrait" name="orientation" value="portrait" checked><label for="orientationPortrait" class="text-sm">طولي</label>
+                    </div>
+                     <div class="flex items-center gap-2">
+                         <input type="radio" id="orientationLandscape" name="orientation" value="landscape"><label for="orientationLandscape" class="text-sm">عرضي</label>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="font-semibold text-sm text-gray-600" for="pageWidth">العرض (px)</label><input type="number" id="pageWidth" value="800" class="form-input text-sm mt-1 w-full"></div>
+                    <div><label class="font-semibold text-sm text-gray-600" for="pageHeight">الارتفاع (px)</label><input type="number" id="pageHeight" value="600" class="form-input text-sm mt-1 w-full"></div>
+                </div>
+            </div>
+            <div class="text-center pt-4">
+                <button id="goToEditorBtn" class="custom-btn text-lg px-8 py-3" disabled><span>ابدأ التصميم</span><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg></button>
+            </div>
+        </div>
+    </div>
+
+    <div id="editorScreen" class="app-screen">
+        <div class="h-screen flex flex-col p-2 gap-2">
+            <header class="flex-shrink-0 flex flex-col gap-2">
+                <div class="bg-white p-2 rounded-xl shadow-md">
+                    <div class="flex items-center justify-between gap-4 overflow-x-auto">
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <button id="backToSetupBtn" class="toolbar-btn" title="العودة للإعدادات"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg></button>
+                            <button id="saveTemplateBtn" class="toolbar-btn text-green-600" title="حفظ المشروع في قاعدة البيانات"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg></button>
+                            <button id="exportTemplateBtn" class="toolbar-btn text-blue-600" title="تصدير التصميم فقط إلى ملف"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m.75 12l3 3m0 0l3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" /></svg></button>
+                            <div class="toolbar-separator"></div>
+                            <button id="undoBtn" class="toolbar-btn" title="تراجع"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" /></svg></button>
+                            <button id="redoBtn" class="toolbar-btn" title="إعادة"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3" /></svg></button>
+                        </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <span class="text-sm font-semibold text-gray-600">الصورة:</span>
+                            <button id="fitContainBtn" class="toolbar-btn text-sm active" title="احتواء مناسب">احتواء</button>
+                            <button id="fitCoverBtn" class="toolbar-btn text-sm" title="ملء الشاشة">ملء</button>
+                            <button id="fitFillBtn" class="toolbar-btn text-sm" title="تمدد">تمدد</button>
+                        </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <button id="addDataFieldBtn" class="toolbar-btn text-sm font-semibold text-indigo-600">حقل بيانات</button>
+                            <button id="addStaticTextBtn" class="toolbar-btn text-sm font-semibold">نص ثابت</button>
+                        </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <button id="prevBtn" class="toolbar-btn" disabled><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg></button>
+                            <span id="recordIndicator" class="text-sm font-semibold text-gray-700 tabular-nums">-- / --</span>
+                            <button id="nextBtn" class="toolbar-btn" disabled><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg></button>
+                            <div class="dropdown">
+                                <button class="toolbar-btn text-blue-600" title="تصدير PDF">
+                                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H7a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm2-9V5a2 2 0 012-2h2a2 2 0 012 2v3m-6 0h6" />
+                                    </svg>
+                                </button>
+                                <div class="dropdown-content">
+                                    <button id="printAllBtn">طباعة الكل</button><button id="printRangeBtn">طباعة مجال محدد</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div id="elementToolbar" class="toolbar hidden">
+                    <div id="singleElementTools" class="toolbar-group">
+                        <div id="columnLinkContainer" class="flex items-center gap-2"><label class="text-sm font-semibold text-gray-600">العمود:</label><select id="columnLinkDropdown" class="form-select text-sm w-40"></select></div>
+                        <div class="toolbar-separator"></div>
+                        <select id="fontFamily" class="form-select w-32 text-sm">
+                            <option value="Cairo, sans-serif">Cairo</option>
+                            <option value="Lateef, cursive">Lateef (أرقام هندية)</option>
+                            <option value="Arial, sans-serif">Arial</option>
+                        </select>
+                        <input type="number" id="fontSize" value="16" class="form-input w-20 text-sm" title="حجم الخط">
+                        <label title="لون الخط" class="toolbar-btn"><input type="color" id="fontColor" value="#000000" class="w-6 h-6 p-0 border-0 cursor-pointer bg-transparent"></label>
+                        <div class="toolbar-separator"></div>
+                        <button id="boldBtn" class="toolbar-btn font-bold" title="عريض">B</button>
+                        <button id="italicBtn" class="toolbar-btn italic" title="مائل">I</button>
+                        <button id="underlineBtn" class="toolbar-btn underline" title="تسطير">U</button>
+                    </div>
+                    <div id="commonElementTools" class="toolbar-group">
+                        <div class="toolbar-separator"></div>
+                        <button id="moveUpBtn" class="toolbar-btn" title="تحريك للأعلى"><svg class="w-5 h-5" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"><path d="M12 5l0 14" /><path d="M18 11l-6 -6" /><path d="M6 11l6 -6" /></svg></button>
+                        <button id="moveDownBtn" class="toolbar-btn" title="تحريك للأسفل"><svg class="w-5 h-5" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"><path d="M12 5l0 14" /><path d="M18 13l-6 6" /><path d="M6 13l6 6" /></svg></button>
+                        <button id="moveLeftBtn" class="toolbar-btn" title="تحريك لليسار"><svg class="w-5 h-5" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"><path d="M5 12l14 0" /><path d="M11 18l-6 -6" /><path d="M11 6l-6 6" /></svg></button>
+                        <button id="moveRightBtn" class="toolbar-btn" title="تحريك لليمين"><svg class="w-5 h-5" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"><path d="M5 12l14 0" /><path d="M13 18l6 -6" /><path d="M13 6l6 6" /></svg></button>
+                        <div class="toolbar-separator"></div>
+                        <label title="لون الخلفية" class="toolbar-btn"><input type="color" id="backgroundColor" value="#ffffff" class="w-6 h-6 p-0 border-0 cursor-pointer bg-transparent"></label>
+                        <label title="لون الحد" class="toolbar-btn"><input type="color" id="borderColor" value="#000000" class="w-6 h-6 p-0 border-0 cursor-pointer bg-transparent"></label>
+                        <input type="number" id="borderWidth" class="form-input w-20 text-sm" placeholder="عرض الحد" title="عرض الحد (px)">
+                        <select id="borderStyle" class="form-select text-sm"><option value="none">بلا حدود</option><option value="solid">صلب</option><option value="dashed">متقطع</option><option value="dotted">منقط</option></select>
+                        <div class="toolbar-separator"></div>
+                        <button id="groupBtn" class="toolbar-btn" title="تجميع العناصر"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-4.5 0V6.75A2.25 2.25 0 0 1 15.75 4.5h3.75a2.25 2.25 0 0 1 2.25 2.25v3.75m0 0h-3.75a2.25 2.25 0 0 1-2.25-2.25V6.75" /></svg></button>
+                        <button id="ungroupBtn" class="toolbar-btn" title="فك تجميع العناصر"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 0 0 2.122 2.122l7.81-7.81" /></svg></button>
+                        <div class="toolbar-separator"></div>
+                        <button id="duplicateBtn" class="toolbar-btn" title="تكرار العنصر"><svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75" /></svg></button>
+                        <button id="lockBtn" class="toolbar-btn" title="قفل/فتح العنصر"><svg id="lockIcon" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" /></svg></button>
+                        <div class="toolbar-separator"></div>
+                        <input type="number" id="fieldWidth" class="form-input w-24 text-sm" placeholder="العرض" title="عرض العنصر">
+                        <input type="number" id="fieldHeight" class="form-input w-24 text-sm" placeholder="الارتفاع" title="ارتفاع العنصر">
+                        <div class="toolbar-separator"></div>
+                        <button id="deleteElementBtn" class="toolbar-btn text-red-500" title="حذف العنصر"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                    </div>
+                </div>
+            </header>
+            
+            <main class="flex-grow flex items-center justify-center bg-gray-200 rounded-lg p-4 overflow-auto" style="min-height: 0;">
+                <div id="canvasContainer">
+                    <img id="designImage" src="" alt="منطقة التصميم" style="object-fit: contain;">
+                </div>
+            </main>
+        </div>
+    </div>
+    
+    <script id="excel-worker" type="javascript/worker">
+    self.importScripts('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+
+    self.onmessage = function(e) {
+        const { type, payload } = e.data;
+        try {
+            const workbook = XLSX.read(payload.buffer || payload, { type: 'buffer' });
+
+            if (type === 'loadFile') {
+                const sheetNames = workbook.SheetNames;
+                self.postMessage({ type: 'sheetNames', payload: sheetNames });
+            } else if (type === 'getSheetData') {
+                const { sheetName, headerRow, headerRowCount } = payload;
+                const sheet = workbook.Sheets[sheetName];
+                if (!sheet) {
+                    self.postMessage({ type: 'error', payload: `Sheet "${sheetName}" not found.` });
+                    return;
+                }
+                const jsonData = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+                
+                if (jsonData.length < headerRow) {
+                    self.postMessage({ type: 'error', payload: "Header row number is greater than total rows." });
+                    return;
+                }
+
+                const headerStart = headerRow - 1;
+                const headerEnd = headerStart + headerRowCount;
+
+                if (jsonData.length < headerEnd) {
+                    self.postMessage({ type: 'error', payload: "Not enough rows in sheet for the specified number of header rows." });
+                    return;
+                }
+
+                const headerRowsData = jsonData.slice(headerStart, headerEnd);
+                
+                let columnCount = 0;
+                headerRowsData.forEach(row => {
+                    if (row.length > columnCount) columnCount = row.length;
+                });
+
+                const combinedHeaders = [];
+                const lastNonEmptyHeaders = Array(headerRowCount).fill('');
+
+                for (let i = 0; i < columnCount; i++) {
+                    const headerParts = [];
+                    for (let j = 0; j < headerRowCount; j++) {
+                        const cellValue = (headerRowsData[j][i] || "").toString().trim();
+                        if (cellValue) {
+                            lastNonEmptyHeaders[j] = cellValue;
+                        }
+                        if (j > 0 && lastNonEmptyHeaders[j] === lastNonEmptyHeaders[j-1]) {
+                             // do nothing to avoid "Parent - Parent"
+                        } else {
+                            headerParts.push(lastNonEmptyHeaders[j]);
+                        }
+                    }
+                    combinedHeaders.push(headerParts.filter(Boolean).join(' - '));
+                }
+
+                const dataStartIndex = headerEnd;
+
+                const excelData = jsonData.slice(dataStartIndex).map(row => {
+                    let rowObject = {};
+                    combinedHeaders.forEach((header, index) => {
+                        if (header) {
+                            rowObject[header] = row[index] || "";
+                        }
+                    });
+                    return rowObject;
+                });
+                
+                const finalHeaders = combinedHeaders.filter(h => h);
+
+                self.postMessage({ type: 'sheetData', payload: { headers: finalHeaders, excelData } });
+            }
+        } catch (error) {
+            self.postMessage({ type: 'error', payload: error.message });
+        }
+    };
+    </script>
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const controls = Object.fromEntries(Array.from(document.querySelectorAll('[id]')).map(el => [el.id, el]));
+        let state = { elements: [], selectedElements: [], excelData: [], headers: [], currentDataIndex: 0, zCounter: 1, history: [], historyIndex: -1, excelBuffer: null, preloadedTemplate: null };
+        let excelWorker;
+        let db; 
+
+        const DB_NAME = 'AlWalidPrintingDB';
+        const STORE_NAME = 'projects';
+        function initDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, 1);
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+                    }
+                };
+                request.onsuccess = (event) => {
+                    db = event.target.result;
+                    resolve(db);
+                };
+                request.onerror = (event) => {
+                    console.error("Database error:", event.target.errorCode);
+                    reject("Database error: " + event.target.errorCode);
+                };
+            });
+        }
+        function saveProjectToDB(project) {
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction([STORE_NAME], 'readwrite');
+                const store = transaction.objectStore(STORE_NAME);
+                const request = store.put(project);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (event) => reject("Error saving project: " + event.target.error);
+            });
+        }
+        function getAllProjectsFromDB() {
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction([STORE_NAME], 'readonly');
+                const store = transaction.objectStore(STORE_NAME);
+                const request = store.getAll();
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (event) => reject("Error fetching projects: " + event.target.error);
+            });
+        }
+        function deleteProjectFromDB(id) {
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction([STORE_NAME], 'readwrite');
+                const store = transaction.objectStore(STORE_NAME);
+                const request = store.delete(id);
+                request.onsuccess = () => resolve();
+                request.onerror = (event) => reject("Error deleting project: " + event.target.error);
+            });
+        }
+        
+        const DPI = 96;
+        const PAGE_SIZES = {
+            A4: { width: 8.27 * DPI, height: 11.69 * DPI },
+            A5: { width: 5.83 * DPI, height: 8.27 * DPI },
+            Letter: { width: 8.5 * DPI, height: 11 * DPI }
+        };
+
+        async function init() {
+            try {
+                await initDB();
+                initWorker();
+                setupEventListeners();
+                loadSavedTemplates();
+                updatePageSizeInputs();
+                showScreen('setupScreen');
+            } catch (error) {
+                console.error("Initialization failed:", error);
+                alert("فشل تهيئة التطبيق. قد لا يعمل حفظ المشاريع بشكل صحيح.");
+            }
+        }
+
+        function showScreen(screenId) {
+            document.querySelectorAll('.app-screen').forEach(s => s.classList.remove('active'));
+            controls[screenId].classList.add('active');
+        }
+        
+        function saveState() {
+            if (state.isRestoring) return;
+            state.history.splice(state.historyIndex + 1);
+            const snapshot = state.elements.map(el => ({
+                id: el.id,
+                style: el.style.cssText,
+                dataset: { ...el.dataset },
+                content: el.querySelector('.content')?.innerHTML
+            }));
+            state.history.push(JSON.stringify(snapshot));
+            state.historyIndex++;
+            updateUndoRedoButtons();
+        }
+
+        function restoreState(snapshotData, doSaveState = false) {
+            state.isRestoring = true;
+            clearSelection();
+            state.elements.forEach(el => el.remove());
+            state.elements = [];
+            const snapshot = typeof snapshotData === 'string' ? JSON.parse(snapshotData) : snapshotData;
+            state.zCounter = 1;
+            snapshot.forEach(elData => {
+                const newEl = createGenericElement(elData.dataset.type, false);
+                newEl.style.cssText = elData.style;
+                Object.assign(newEl.dataset, elData.dataset);
+                if(newEl.querySelector('.content')) newEl.querySelector('.content').innerHTML = elData.content;
+                state.zCounter = Math.max(state.zCounter, parseInt(newEl.style.zIndex) || 0) + 1;
+            });
+            updatePreview();
+            state.isRestoring = false;
+            if (doSaveState) saveState();
+        }
+
+        function undo() { if (state.historyIndex > 0) { state.historyIndex--; restoreState(state.history[state.historyIndex]); updateUndoRedoButtons(); } }
+        function redo() { if (state.historyIndex < state.history.length - 1) { state.historyIndex++; restoreState(state.history[state.historyIndex]); updateUndoRedoButtons(); } }
+        function updateUndoRedoButtons() { controls.undoBtn.disabled = state.historyIndex <= 0; controls.redoBtn.disabled = state.historyIndex >= state.history.length - 1; }
+
+        function setupEventListeners() {
+            controls.goToEditorBtn.addEventListener('click', handleGoToEditor);
+            controls.imageLoader.addEventListener('change', handleImageUpload);
+            controls.excelLoader.addEventListener('change', handleExcelUpload);
+            controls.excelSheetSelect.addEventListener('change', processExcelData);
+            controls.headerRow.addEventListener('change', processExcelData);
+            controls.headerRowCount.addEventListener('change', processExcelData);
+            controls.importTemplateBtn.addEventListener('click', () => controls.templateLoader.click());
+            controls.templateLoader.addEventListener('change', handleTemplateImport);
+            ['pageWidth', 'pageHeight'].forEach(id => controls[id].addEventListener('input', () => { controls.pageSizePreset.value = 'custom'; updateCanvasSize(); }));
+            controls.pageSizePreset.addEventListener('change', updatePageSizeInputs);
+            controls.orientationPortrait.addEventListener('change', updatePageSizeInputs);
+            controls.orientationLandscape.addEventListener('change', updatePageSizeInputs);
+            controls.backToSetupBtn.addEventListener('click', () => showScreen('setupScreen'));
+            controls.saveTemplateBtn.addEventListener('click', saveProject);
+            controls.exportTemplateBtn.addEventListener('click', exportTemplateToFile);
+            controls.undoBtn.addEventListener('click', undo);
+            controls.redoBtn.addEventListener('click', redo);
+            controls.addDataFieldBtn.addEventListener('click', () => createGenericElement('data-text'));
+            controls.addStaticTextBtn.addEventListener('click', () => createGenericElement('static-text'));
+            controls.prevBtn.addEventListener('click', () => navigateData(-1));
+            controls.nextBtn.addEventListener('click', () => navigateData(1));
+            controls.printAllBtn.addEventListener('click', () => exportToPdf(false));
+            controls.printRangeBtn.addEventListener('click', () => exportToPdf(true));
+            controls.fitContainBtn.addEventListener('click', () => setImageFit('contain'));
+            controls.fitCoverBtn.addEventListener('click', () => setImageFit('cover'));
+            controls.fitFillBtn.addEventListener('click', () => setImageFit('fill'));
+            
+            const toolbarListeners = {
+                columnLinkDropdown: e => updateSelectedStyle('column', e.target.value, true),
+                fontFamily: e => updateSelectedStyle('fontFamily', e.target.value, true),
+                fontSize: e => updateSelectedStyle('fontSize', `${e.target.value}px`, true),
+                fontColor: e => updateSelectedStyle('color', e.target.value, true),
+                fieldWidth: e => updateSelectedStyle('width', e.target.value ? `${e.target.value}px` : 'auto', true),
+                fieldHeight: e => updateSelectedStyle('height', e.target.value ? `${e.target.value}px` : 'auto', true),
+                backgroundColor: e => updateSelectedStyle('backgroundColor', e.target.value, true),
+                borderColor: e => updateSelectedStyle('borderColor', e.target.value, true),
+                borderWidth: e => updateSelectedStyle('borderWidth', e.target.value ? `${e.target.value}px` : '0px', true),
+                borderStyle: e => {
+                    if (state.selectedElements.length > 0 && parseInt(state.selectedElements[0].style.borderWidth) === 0 && e.target.value !== 'none') {
+                        updateSelectedStyle('borderWidth', '1px');
+                    }
+                    updateSelectedStyle('borderStyle', e.target.value, true);
+                },
+                boldBtn: () => toggleSelectedStyle('fontWeight', 'bold', 'normal'),
+                italicBtn: () => toggleSelectedStyle('fontStyle', 'italic', 'normal'),
+                underlineBtn: () => toggleSelectedStyle('textDecoration', 'underline', 'none'),
+                duplicateBtn: duplicateSelectedElements,
+                lockBtn: toggleLockOnSelectedElements,
+                deleteElementBtn: deleteSelectedElements,
+                moveUpBtn: () => moveSelectedElements(0, -1),
+                moveDownBtn: () => moveSelectedElements(0, 1),
+                moveLeftBtn: () => moveSelectedElements(-1, 0),
+                moveRightBtn: () => moveSelectedElements(1, 0),
+                groupBtn: groupSelectedElements,
+                ungroupBtn: ungroupSelectedElements,
+            };
+            Object.entries(toolbarListeners).forEach(([id, listener]) => {
+                const el = controls[id];
+                if(el) el.addEventListener(el.tagName.match(/INPUT|SELECT/) ? 'input' : 'click', listener);
+            });
+            document.body.addEventListener('click', (e) => { if (!e.target.closest('.draggable-element, .toolbar')) clearSelection(); });
+        }
+
+        function setImageFit(fitStyle) {
+            controls.designImage.style.objectFit = fitStyle;
+            ['fitContainBtn', 'fitCoverBtn', 'fitFillBtn'].forEach(id => controls[id].classList.remove('active'));
+            const activeBtn = fitStyle === 'contain' ? 'fitContainBtn' : (fitStyle === 'cover' ? 'fitCoverBtn' : 'fitFillBtn');
+            controls[activeBtn].classList.add(activeBtn);
+        }
+        
+        function handleImageUpload(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => { 
+                    controls.designImage.src = event.target.result; 
+                    if(state.preloadedTemplate) state.preloadedTemplate = null; 
+                    checkSetupCompletion(); 
+                };
+                reader.readAsDataURL(file);
+                controls.imageName.textContent = file.name;
+            }
+        }
+        
+        function handleExcelUpload(e) {
+             const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => { 
+                    state.excelBuffer = event.target.result; 
+                    excelWorker.postMessage({ type: 'loadFile', payload: state.excelBuffer.slice(0) }, [state.excelBuffer.slice(0)]);
+                };
+                reader.readAsArrayBuffer(file);
+                controls.excelName.textContent = file.name;
+            }
+        }
+        
+        function processExcelData() {
+            if (!state.excelBuffer || !controls.excelSheetSelect.value) return;
+            excelWorker.postMessage({ 
+                type: 'getSheetData', 
+                payload: { 
+                    buffer: state.excelBuffer.slice(0), 
+                    sheetName: controls.excelSheetSelect.value, 
+                    headerRow: parseInt(controls.headerRow.value) || 1,
+                    headerRowCount: parseInt(controls.headerRowCount.value) || 1 
+                }
+            }, [state.excelBuffer.slice(0)]);
+        }
+
+        function checkSetupCompletion() {
+            const imageLoaded = controls.designImage.src && !controls.designImage.src.endsWith(window.location.href);
+            const excelDataLoaded = state.headers && state.headers.length > 0;
+            controls.goToEditorBtn.disabled = !(imageLoaded && excelDataLoaded);
+        }
+        
+        function handleGoToEditor() {
+            if (controls.goToEditorBtn.disabled) return;
+            updateCanvasSize(); 
+            if (state.preloadedTemplate) {
+                restoreState(state.preloadedTemplate.elements);
+                state.preloadedTemplate = null;
+            } else {
+                if(state.elements.length > 0) {
+                   state.elements.forEach(el => el.remove());
+                   state.elements = [];
+                   clearSelection();
+                }
+            }
+            state.history = []; 
+            state.historyIndex = -1;
+            saveState();
+            showScreen('editorScreen');
+        }
+
+        function handleWorkerMessage(e) {
+            const { type, payload } = e.data;
+            if (type === 'sheetNames') {
+                controls.excelSheetSelect.innerHTML = payload.map(name => `<option value="${name}">${name}</option>`).join('');
+                controls.excelOptions.style.display = 'block';
+                processExcelData();
+            } else if (type === 'sheetData') { 
+                Object.assign(state, payload); 
+                navigateData(0, true);
+                checkSetupCompletion();
+            } else if (type === 'error') { 
+                console.error("Worker Error:", payload); 
+                alert(`خطأ في معالجة ملف Excel: ${payload}`); 
+            }
+        }
+
+        function navigateData(direction, absolute = false) {
+            if (!state.excelData || state.excelData.length === 0) return;
+            const newIndex = absolute ? direction : state.currentDataIndex + direction;
+            state.currentDataIndex = Math.max(0, Math.min(newIndex, state.excelData.length - 1));
+            updatePreview();
+            updateRecordIndicator();
+        }
+
+        function convertToHindiNumerals(text) {
+            if (text === null || typeof text === 'undefined') return '';
+            const str = text.toString();
+            const arabicNumerals = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+            return str.replace(/[0-9]/g, w => arabicNumerals[+w]);
+        }
+
+        function updatePreview(dataIndex = state.currentDataIndex) {
+            const row = state.excelData[dataIndex];
+            if (!row) return;
+            state.elements.forEach(el => {
+                if (el.dataset.type === 'data-text' && el.dataset.column) {
+                    let content = row[el.dataset.column] || '';
+                    if (el.style.fontFamily.includes('Lateef')) {
+                        content = convertToHindiNumerals(content);
+                    }
+                    el.querySelector('.content').textContent = content;
+                }
+            });
+        }
+        
+        function createGenericElement(type, doSaveState = true) {
+            const element = document.createElement('div');
+            element.className = 'draggable-element';
+            element.dataset.type = type;
+            element.dataset.locked = 'false';
+            element.style.cssText = `top: 20px; left: 20px; width: 150px; height: 40px; font-family: Cairo, sans-serif; z-index: ${state.zCounter++}; font-size: 16px; background-color: transparent; border: 0px solid #000000; box-sizing: border-box;`;
+            element.innerHTML = `<div class="content">نص جديد</div><div class="resizer" style="top:0; left:0; cursor: nwse-resize;"></div><div class="resizer" style="top:0; right:0; cursor: nesw-resize;"></div><div class="resizer" style="bottom:0; left:0; cursor: nesw-resize;"></div><div class="resizer" style="bottom:0; right:0; cursor: nwse-resize;"></div>`;
+            if (type === 'static-text') {
+                const contentDiv = element.querySelector('.content');
+                element.addEventListener('dblclick', () => {
+                    if (element.dataset.locked === 'true') return;
+                    contentDiv.setAttribute('contenteditable', 'true');
+                    contentDiv.focus();
+                });
+                contentDiv.addEventListener('blur', () => {
+                    contentDiv.setAttribute('contenteditable', 'false');
+                    saveState();
+                });
+            }
+            makeDraggable(element);
+            makeResizable(element);
+            element.addEventListener('click', (e) => handleElementClick(e, element));
+            controls.canvasContainer.appendChild(element);
+            state.elements.push(element);
+            selectElement(element, false);
+            if(doSaveState) saveState();
+            return element;
+        }
+
+        function handleElementClick(e, element) { e.stopPropagation(); if (e.target.isContentEditable) return; if (element.dataset.groupId) { const allGrouped = state.elements.filter(el => el.dataset.groupId === element.dataset.groupId); selectElement(allGrouped, e.shiftKey); } else { selectElement(element, e.shiftKey); } }
+        function selectElement(elementOrArray, isMulti) { const newSelection = Array.isArray(elementOrArray) ? elementOrArray : [elementOrArray]; if (!isMulti) clearSelection(); newSelection.forEach(el => { if (state.selectedElements.includes(el)) { if (isMulti) { el.classList.remove('selected'); state.selectedElements = state.selectedElements.filter(item => item !== el); } } else { el.classList.add('selected'); state.selectedElements.push(el); } }); updateToolbars(); }
+        function clearSelection() { state.selectedElements.forEach(el => el.classList.remove('selected')); state.selectedElements = []; updateToolbars(); }
+        function deleteSelectedElements() { if (!state.selectedElements.length) return; state.selectedElements.forEach(el => el.remove()); state.elements = state.elements.filter(el => !state.selectedElements.includes(el)); clearSelection(); saveState(); }
+        function duplicateSelectedElements() { if (!state.selectedElements.length) return; const clones = []; state.selectedElements.forEach(original => { const newEl = createGenericElement(original.dataset.type, false); newEl.style.cssText = original.style.cssText; newEl.style.left = `${original.offsetLeft + 20}px`; newEl.style.top = `${original.offsetTop + 20}px`; newEl.style.zIndex = state.zCounter++; Object.assign(newEl.dataset, original.dataset); if(newEl.querySelector('.content')) newEl.querySelector('.content').innerHTML = original.querySelector('.content').innerHTML; clones.push(newEl); }); clearSelection(); selectElement(clones, false); saveState(); }
+        function toggleLockOnSelectedElements() { if (state.selectedElements.length === 0) return; const isCurrentlyLocked = state.selectedElements[0].dataset.locked === 'true'; const newLockState = !isCurrentlyLocked; state.selectedElements.forEach(el => el.dataset.locked = newLockState.toString()); updateToolbars(); saveState(); }
+        function groupSelectedElements() { if (state.selectedElements.length < 2) return; const groupId = `group-${Date.now()}`; state.selectedElements.forEach(el => { delete el.dataset.groupId; el.dataset.groupId = groupId }); updateToolbars(); saveState(); }
+        function ungroupSelectedElements() { if (state.selectedElements.length === 0) return; const elementsToUngroup = [...state.selectedElements]; const groupIds = [...new Set(elementsToUngroup.map(el => el.dataset.groupId).filter(Boolean))]; if (groupIds.length === 0) return; state.elements.forEach(el => { if (groupIds.includes(el.dataset.groupId)) { delete el.dataset.groupId; } }); clearSelection(); selectElement(elementsToUngroup, true); saveState(); }
+        function updateToolbars() { const selectionCount = state.selectedElements.length; controls.elementToolbar.classList.toggle('hidden', selectionCount === 0); if (selectionCount === 0) return; const el = state.selectedElements[0]; const isLocked = el.dataset.locked === 'true'; const hasGroup = state.selectedElements.some(e => e.dataset.groupId); controls.singleElementTools.classList.toggle('visible', selectionCount === 1); controls.commonElementTools.classList.toggle('visible', selectionCount > 0); controls.groupBtn.style.display = selectionCount > 1 ? 'inline-flex' : 'none'; controls.ungroupBtn.style.display = hasGroup ? 'inline-flex' : 'none'; if (selectionCount === 1) { const isData = el.dataset.type === 'data-text'; controls.columnLinkContainer.style.display = isData ? 'flex' : 'none'; if (isData) { const dropdown = controls.columnLinkDropdown; dropdown.innerHTML = '<option value="">-- اختر --</option>' + (state.headers || []).map(h => `<option value="${h}" ${el.dataset.column === h ? 'selected' : ''}>${h}</option>`).join(''); } const style = window.getComputedStyle(el); controls.fontFamily.value = style.fontFamily.split(',').map(f => f.trim().replace(/"/g, '')).find(f => Array.from(controls.fontFamily.options).some(opt => opt.value.includes(f))) || 'Cairo, sans-serif'; controls.fontSize.value = parseInt(style.fontSize); controls.fontColor.value = rgbToHex(style.color); controls.boldBtn.classList.toggle('active', style.fontWeight === '700' || style.fontWeight === 'bold'); controls.italicBtn.classList.toggle('active', style.fontStyle === 'italic'); controls.underlineBtn.classList.toggle('active', style.textDecoration.includes('underline')); } const style = window.getComputedStyle(el); controls.backgroundColor.value = rgbToHex(style.backgroundColor); controls.borderColor.value = rgbToHex(style.borderColor); controls.borderWidth.value = parseInt(style.borderWidth) || ''; controls.borderStyle.value = style.borderStyle; controls.fieldWidth.value = el.style.width === 'auto' ? '' : parseInt(el.style.width) || ''; controls.fieldHeight.value = el.style.height === 'auto' ? '' : parseInt(el.style.height) || ''; controls.lockBtn.classList.toggle('active', isLocked); controls.lockIcon.innerHTML = isLocked ? `<path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />` : `<path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />`; const allTools = document.querySelectorAll('#elementToolbar button, #elementToolbar input, #elementToolbar select'); allTools.forEach(tool => tool.disabled = false); if (isLocked) { allTools.forEach(tool => { if (tool.id !== 'lockBtn' && !tool.closest('#lockBtn')) tool.disabled = true; }); } if (selectionCount > 1) { document.querySelectorAll('#singleElementTools input, #singleElementTools select, #singleElementTools button').forEach(input => input.disabled = true); } }
+        function makeDraggable(element) { let initialPositions = new Map(); const getCoords = e => e.touches ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX, y: e.clientY }; function onDragStart(e) { if (e.target.isContentEditable || e.target.classList.contains('resizer')) return; if (!state.selectedElements.includes(element)) handleElementClick(e, element); if (state.selectedElements.some(el => el.dataset.locked === 'true')) return; const coords = getCoords(e); if (e.touches) e.preventDefault(); initialPositions.clear(); state.selectedElements.forEach(el => initialPositions.set(el, { x: coords.x, y: coords.y, left: el.offsetLeft, top: el.offsetTop })); document.addEventListener('mousemove', onDragMove); document.addEventListener('touchmove', onDragMove, { passive: false }); document.addEventListener('mouseup', onDragEnd); document.addEventListener('touchend', onDragEnd); } function onDragMove(moveEvent) { if (moveEvent.touches) moveEvent.preventDefault(); const coords = getCoords(moveEvent); state.selectedElements.forEach(el => { const initial = initialPositions.get(el); if (!initial) return; el.style.left = `${Math.max(0, initial.left + coords.x - initial.x)}px`; el.style.top = `${Math.max(0, initial.top + coords.y - initial.y)}px`; }); } function onDragEnd() { document.removeEventListener('mousemove', onDragMove); document.removeEventListener('touchmove', onDragMove); document.removeEventListener('mouseup', onDragEnd); document.removeEventListener('touchend', onDragEnd); if (initialPositions.size > 0) saveState(); initialPositions.clear(); } element.addEventListener('mousedown', onDragStart); element.addEventListener('touchstart', onDragStart, { passive: false }); }
+        function makeResizable(element) { element.querySelectorAll('.resizer').forEach(resizer => { resizer.addEventListener('mousedown', (e) => { if (element.dataset.locked === 'true') return; e.preventDefault(); e.stopPropagation(); let startX = e.clientX, startY = e.clientY, startWidth = element.offsetWidth, startHeight = element.offsetHeight, startLeft = element.offsetLeft, startTop = element.offsetTop; const cursor = window.getComputedStyle(resizer).cursor; function onMouseMove(moveEvent) { const dx = moveEvent.clientX - startX; const dy = moveEvent.clientY - startY; if (cursor.includes('w')) { element.style.width = `${startWidth - dx}px`; element.style.left = `${startLeft + dx}px`; } if (cursor.includes('e')) { element.style.width = `${startWidth + dx}px`; } if (cursor.includes('n')) { element.style.height = `${startHeight - dy}px`; element.style.top = `${startTop + dy}px`; } if (cursor.includes('s')) { element.style.height = `${startHeight + dy}px`; } updateToolbars(); } function onMouseUp() { document.removeEventListener('mousemove', onMouseMove); document.removeEventListener('mouseup', onMouseUp); saveState(); } document.addEventListener('mousemove', onMouseMove); document.addEventListener('mouseup', onMouseUp); }); }); }
+        function updateSelectedStyle(property, value, doSaveState = false) { if (state.selectedElements.length === 0) return; if (property === 'column') { state.selectedElements.forEach(el => { if (el.dataset.type === 'data-text') el.dataset.column = value; }); } else { state.selectedElements.forEach(el => el.style[property] = value); } if (property === 'fontFamily' || property === 'column') { updatePreview(); } if (doSaveState) saveState(); updateToolbars(); }
+        function toggleSelectedStyle(property, valueOn, valueOff) { if (state.selectedElements.length === 0) return; const firstElStyle = state.selectedElements[0].style[property]; const newValue = firstElStyle === valueOn ? valueOff : valueOn; updateSelectedStyle(property, newValue, true); }
+        function moveSelectedElements(dx, dy) { if (state.selectedElements.some(el => el.dataset.locked === 'true')) return; state.selectedElements.forEach(el => { el.style.left = `${el.offsetLeft + dx}px`; el.style.top = `${el.offsetTop + dy}px`; }); saveState(); }
+        function updateCanvasSize() {
+            const width = controls.pageWidth.value;
+            const height = controls.pageHeight.value;
+            controls.canvasContainer.style.width = `${width}px`;
+            controls.canvasContainer.style.height = `${height}px`;
+            controls.canvasContainer.style.aspectRatio = `${width} / ${height}`;
+        }
+        function updatePageSizeInputs() { const preset = controls.pageSizePreset.value; if (preset === 'custom') return; const isLandscape = controls.orientationLandscape.checked; const dims = PAGE_SIZES[preset]; controls.pageWidth.value = Math.round(isLandscape ? dims.height : dims.width); controls.pageHeight.value = Math.round(isLandscape ? dims.width : dims.height); updateCanvasSize(); }
+        function updateRecordIndicator() { const total = (state.excelData || []).length; controls.recordIndicator.textContent = total > 0 ? `${state.currentDataIndex + 1} / ${total}` : '-- / --'; controls.prevBtn.disabled = state.currentDataIndex === 0; controls.nextBtn.disabled = total === 0 || state.currentDataIndex >= total - 1; }
+
+        async function exportToPdf(isRange) {
+            if (!state.excelData || state.excelData.length === 0) {
+                alert("لا توجد بيانات لتصديرها.");
+                return;
+            }
+
+            const originalIndex = state.currentDataIndex;
+            let start = 0, end = state.excelData.length - 1;
+
+            if (isRange) {
+                const range = prompt(`أدخل مجال الطباعة (مثال: 1-${state.excelData.length})`, `1-${state.excelData.length}`);
+                if (!range) return;
+                const parts = range.split('-').map(n => parseInt(n.trim()));
+                if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1]) || parts[0] < 1 || parts[1] > state.excelData.length || parts[0] > parts[1]) {
+                    alert('المجال غير صالح.');
+                    return;
+                }
+                start = parts[0] - 1;
+                end = parts[1] - 1;
+            }
+            
+            clearSelection();
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({
+                orientation: controls.canvasContainer.offsetWidth > controls.canvasContainer.offsetHeight ? 'landscape' : 'portrait',
+                unit: 'px',
+                format: [controls.canvasContainer.offsetWidth, controls.canvasContainer.offsetHeight]
+            });
+
+            const totalPages = end - start + 1;
+            const BATCH_SIZE = 10; 
+
+            controls.progressModal.style.display = 'block';
+
+            async function processBatch(batchStart) {
+                const batchEnd = Math.min(batchStart + BATCH_SIZE - 1, end);
+                for (let i = batchStart; i <= batchEnd; i++) {
+                    const currentPage = i - start + 1;
+                    controls.progressText.textContent = `جاري تجهيز صفحة ${currentPage} من ${totalPages}...`;
+                    
+                    updatePreview(i);
+                    await new Promise(resolve => setTimeout(resolve, 20)); 
+                    
+                    const canvas = await html2canvas(controls.canvasContainer, { scale: 2 });
+                    const imgData = canvas.toDataURL('image/png');
+                    
+                    if (i > start) {
+                        pdf.addPage([controls.canvasContainer.offsetWidth, controls.canvasContainer.offsetHeight], controls.canvasContainer.offsetWidth > controls.canvasContainer.offsetHeight ? 'landscape' : 'portrait');
+                    }
+                    pdf.addImage(imgData, 'PNG', 0, 0, pdf.internal.pageSize.getWidth(), pdf.internal.pageSize.getHeight());
+                }
+
+                if (batchEnd < end) {
+                    setTimeout(() => processBatch(batchEnd + 1), 50);
+                } else {
+                    controls.progressText.textContent = "جاري الحفظ...";
+                    pdf.save(`export-${new Date().getTime()}.pdf`);
+                    controls.progressModal.style.display = 'none';
+                    navigateData(originalIndex, true);
+                }
+            }
+            processBatch(start);
+        }
+
+        async function saveProject() { const name = prompt("أدخل اسمًا لحفظ المشروع في قاعدة البيانات:"); if (!name || name.trim() === '') return; if (state.history.length === 0 || state.historyIndex < 0 || !controls.designImage.src.startsWith('data:image') || !state.excelData || state.excelData.length === 0) { alert("لا يمكن حفظ المشروع. يرجى التأكد من وجود صورة خلفية وبيانات Excel وتصميم واحد على الأقل."); return; } const project = { name: name.trim(), date: new Date().toISOString(), width: controls.pageWidth.value, height: controls.pageHeight.value, backgroundImage: controls.designImage.src, excelData: state.excelData, headers: state.headers, excelFileName: controls.excelName.textContent || 'loaded_data.xlsx', elements: JSON.parse(state.history[state.historyIndex]) }; try { const projects = await getAllProjectsFromDB(); const existingProject = projects.find(p => p.name === project.name); if (existingProject) { if (!confirm(`مشروع باسم "${project.name}" موجود بالفعل. هل تريد الكتابة فوقه؟`)) return; project.id = existingProject.id; } await saveProjectToDB(project); alert(`تم حفظ المشروع "${project.name}" بنجاح!`); loadSavedTemplates(); } catch (e) { console.error("Failed to save project:", e); alert("خطأ: لم يتم حفظ المشروع. تحقق من صلاحيات المتصفح أو مساحة التخزين."); } }
+        function exportTemplateToFile() { const name = prompt("أدخل اسمًا لملف التصميم:", "design-template"); if (!name || name.trim() === '') return; if (state.history.length === 0 || state.historyIndex < 0) { alert("لا يوجد تصميم لتصديره."); return; } const designOnlyTemplate = { name: name.trim(), date: new Date().toISOString(), width: controls.pageWidth.value, height: controls.pageHeight.value, elements: JSON.parse(state.history[state.historyIndex]) }; const jsonString = JSON.stringify(designOnlyTemplate, null, 2); const blob = new Blob([jsonString], { type: 'application/json' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${name.trim()}.json`; document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(link.href); }
+        function handleTemplateImport(event) { const file = event.target.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = (e) => { try { const template = JSON.parse(e.target.result); if (!template.width || !template.height || !Array.isArray(template.elements)) { throw new Error("Invalid template file structure."); } loadDesignOnly(template); } catch (err) { console.error("Template import error:", err); alert("ملف تصميم غير صالح أو تالف."); } }; reader.onerror = () => alert("حدث خطأ أثناء قراءة الملف."); reader.readAsText(file); event.target.value = null; }
+        
+        function loadFullProject(project) {
+            controls.pageWidth.value = project.width;
+            controls.pageHeight.value = project.height;
+            // ## FIX: Set page size preset to custom ##
+            controls.pageSizePreset.value = 'custom';
+            updateCanvasSize();
+            controls.designImage.src = project.backgroundImage;
+            controls.imageName.textContent = `من مشروع "${project.name}"`;
+            state.excelData = project.excelData;
+            state.headers = project.headers;
+            state.excelBuffer = null;
+            controls.excelName.textContent = project.excelFileName || 'بيانات من المشروع';
+            checkSetupCompletion();
+            state.preloadedTemplate = project;
+            handleGoToEditor();
+        }
+
+        function loadDesignOnly(project) {
+            controls.pageWidth.value = project.width;
+            controls.pageHeight.value = project.height;
+            // ## FIX: Set page size preset to custom ##
+            controls.pageSizePreset.value = 'custom';
+            updateCanvasSize();
+            if (project.backgroundImage) {
+                controls.designImage.src = project.backgroundImage;
+                controls.imageName.textContent = `صورة من مشروع "${project.name}"`;
+            } else {
+                 controls.designImage.src = '';
+                 controls.imageName.textContent = 'لم يتم اختيار صورة';
+            }
+            state.preloadedTemplate = project;
+            state.excelData = [];
+            state.headers = [];
+            state.excelBuffer = null;
+            controls.excelLoader.value = null;
+            controls.excelName.textContent = 'لم يتم اختيار ملف';
+            controls.excelOptions.style.display = 'none';
+            controls.goToEditorBtn.disabled = true;
+            alert(`تم تحميل التصميم من مشروع "${project.name}".\nيرجى الآن اختيار ملف Excel جديد للمتابعة.`);
+        }
+
+        async function loadSavedTemplates() { try { const projects = await getAllProjectsFromDB(); controls.templatesList.innerHTML = ''; if (projects.length === 0) { controls.templatesList.appendChild(controls.noTemplatesMessage); controls.noTemplatesMessage.style.display = 'block'; return; } controls.noTemplatesMessage.style.display = 'none'; projects.forEach(project => { const templateEl = document.createElement('div'); templateEl.className = "relative p-3 border rounded-lg group flex flex-col justify-between bg-gray-50"; templateEl.innerHTML = ` <div> <button class="absolute top-1 left-1 w-6 h-6 bg-red-500 text-white rounded-full hidden group-hover:flex items-center justify-center text-xs" title="حذف المشروع">&times;</button> <span class="font-semibold text-lg text-indigo-700">${project.name}</span> <div class="text-xs text-gray-500 mt-1 space-y-1"> <span>تاريخ: ${new Date(project.date).toLocaleDateString()}</span> <span class="block">الملف: ${project.excelFileName}</span> <span class="block">الصفوف: ${project.excelData.length}</span> </div> </div> <div class="mt-4 flex flex-col sm:flex-row gap-2"> <button data-action="load-full" class="flex-1 custom-btn text-sm py-2">تحميل كامل</button> <button data-action="load-design" class="flex-1 custom-btn text-sm py-2" style="background-color: var(--secondary-color);" onmouseover="this.style.backgroundColor='var(--secondary-hover)'" onmouseout="this.style.backgroundColor='var(--secondary-color)'">تغيير Excel</button> </div> `; templateEl.querySelector('[data-action="load-full"]').onclick = () => loadFullProject(project); templateEl.querySelector('[data-action="load-design"]').onclick = () => loadDesignOnly(project); templateEl.querySelector('.absolute.top-1.left-1').onclick = () => deleteProject(project.id, project.name); controls.templatesList.appendChild(templateEl); }); } catch (e) { console.error("Failed to load templates:", e); controls.noTemplatesMessage.textContent = "خطأ في تحميل المشاريع من قاعدة البيانات."; } }
+        async function deleteProject(id, name) { if (confirm(`هل أنت متأكد من حذف المشروع "${name}"؟ هذا الإجراء لا يمكن التراجع عنه.`)) { try { await deleteProjectFromDB(id); loadSavedTemplates(); } catch (e) { console.error("Failed to delete project:", e); alert("حدث خطأ أثناء حذف المشروع."); } } }
+        function initWorker() { try { const blob = new Blob([document.getElementById('excel-worker').textContent]); excelWorker = new Worker(URL.createObjectURL(blob)); excelWorker.onmessage = handleWorkerMessage; } catch(e) { console.error("Worker init failed:", e); alert("فشل تشغيل المكون الأساسي لمعالجة الملفات."); } }
+        function rgbToHex(rgb) { if (!rgb || !rgb.startsWith('rgb')) return '#000000'; const match = rgb.match(/\d+/g); if (!match) return '#000000'; const [r, g, b] = match; return `#${(+r).toString(16).padStart(2, '0')}${(+g).toString(16).padStart(2, '0')}${(+b).toString(16).padStart(2, '0')}`; }
+
+        init();
+    });
+    </script>
+</body>
+</html>
